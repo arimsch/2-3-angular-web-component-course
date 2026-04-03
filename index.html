@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=<device-width>, initial-scale=1.0">
+    <title>Document</title>
+    <style>
+        @keyframes spinner {
+            0% {
+                transform: scale(.1) rotate(0deg);
+                fill: currentColor;
+            }
+
+            33% {
+                transform: scale(1) rotate(150deg);
+                fill: transparent;
+            }
+
+            66% {
+                transform: scale(1) rotate(210deg);
+                fill: transparent;
+            }
+
+            100% {
+                transform: scale(.1) rotate(360deg);
+                fill: currentColor;
+            }
+        }
+
+        .spinner {
+            animation: spinner 1.5s infinite linear;
+            color: rgb(6, 75, 67);
+        }
+    </style>
+</head>
+
+<body>
+    <button id="start">Start!</button>
+    <button id="unregisterBtn">Unregister Service Worker</button>
+    <div>
+        <svg xmlns="http://www.w3.org/2000/svg" width="64" height="56" fill="none" class="spinner">
+            <path stroke="currentColor" stroke-width="4"
+                d="M3.464 30a4 4 0 0 1 0-4L16 4.287a4 4 0 0 1 3.464-2h25.072a4 4 0 0 1 3.464 2L60.536 26a4 4 0 0 1 0 4L48 51.713a4 4 0 0 1-3.464 2H19.464a4 4 0 0 1-3.464-2L3.464 30Z" />
+        </svg>
+    </div>
+    <div id="result"></div>
+
+    <script src="./message-contract.js"></script>
+    <script>
+        const displayResult = (result) => {
+            elements.result.innerHTML = `
+                <p><strong>Result:</strong> ${result.result}</p>
+                <p><strong>Duration:</strong> ${result.duration}ms</p>
+            `;
+        };
+
+        const elements = {
+            start: document.getElementById('start'),
+            unregisterBtn: document.getElementById('unregisterBtn'),
+            result: document.getElementById('result')
+        };
+
+        const getServiceWorker = async (scriptURL, options) => {
+            if ("serviceWorker" in navigator) {
+                try {
+                    // определить, есть ли на текущий момент уже зарегистрированный в браузере сервис-воркер
+                    let registration = await navigator.serviceWorker.getRegistration();
+                    if (!registration) {
+                        // регистрации сервис-воркера
+                        registration = await navigator.serviceWorker.register(scriptURL, options);
+                        // ожидаем, когда сервис-воркер будет готов к исполнению команд
+                        await navigator.serviceWorker.ready;
+                    }
+                    return {
+                        registration: registration, // ServiceWorkerRegistration
+                        container: navigator.serviceWorker, // ServiceWorkerContainer
+                        controller: registration.active, // ServiceWorker
+                        addEventListener: navigator.serviceWorker.addEventListener.bind(navigator.serviceWorker), //подписаться на события, приходящие из сервис-воркера
+                        postMessage: registration.active.postMessage.bind(registration.active) // выполнить отправку событий в сервис-воркер
+                    };
+                } catch (error) {
+                    console.error(`Registration failed with ${error}`);
+                }
+            }
+        }
+
+
+        (async () => {
+            // './' - регистрируем сервис-воркер только для текущего пути веб-страницы ('/' зарегистрирует сервис-воркера для всего сайта, начиная от его корня)
+            const serviceWorker = await getServiceWorker("./thread.js", { scope: "./" });
+            if (!serviceWorker) {
+                return;
+            }
+            console.log(serviceWorker);
+
+            serviceWorker.addEventListener('message', (event) => {
+                const { type, payload } = event.data;
+                
+                if (type === MessageTypes.RESULT_UPDATE) {
+                    displayResult(payload.result);
+                }
+            });
+
+            serviceWorker.postMessage(createGetCachedResultMessage('slowFunction', { timeout: 3000 }));
+
+            elements.start.addEventListener('click', () => {
+                serviceWorker.postMessage(createRecalculateMessage('slowFunction', { timeout: 3000 }));
+            });
+
+            elements.unregisterBtn.addEventListener('click', async () => {
+                try {
+                    const registration = await navigator.serviceWorker.getRegistration();
+                    if (registration) {
+                        // удалить регистрацию сервис-воркера
+                        await registration.unregister();
+                        elements.result.innerHTML = '<p style="color: red;">Service worker unregistered</p>';
+                        elements.start.disabled = true;
+                        elements.unregisterBtn.disabled = true;
+                    }
+                } catch (error) {
+                    console.error(`Unregistration failed with ${error}`);
+                }
+            });
+        })();
+    </script>
+</body>
+
+</html>
